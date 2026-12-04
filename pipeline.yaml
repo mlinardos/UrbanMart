@@ -1,0 +1,48 @@
+# Replace <your-databricks-user> with your workspace username before running this job.
+resources:
+  jobs:
+    UrbanMart_ETL_setup_to_validation:
+      name: UrbanMart ETL - setup to validation
+      tasks:
+        - task_key: Setup
+          notebook_task:
+            notebook_path: /Workspace/Users/<your-databricks-user>/urbanmart/0. Setup
+            source: WORKSPACE
+        - task_key: Bronze
+          depends_on:
+            - task_key: Setup
+          notebook_task:
+            notebook_path: /Workspace/Users/<your-databricks-user>/urbanmart/1. Bronze
+            source: WORKSPACE
+        - task_key: Silver
+          depends_on:
+            - task_key: Bronze
+          notebook_task:
+            notebook_path: /Workspace/Users/<your-databricks-user>/urbanmart/4. Silver
+            source: WORKSPACE
+        - task_key: Gold
+          depends_on:
+            - task_key: Silver
+          notebook_task:
+            notebook_path: /Workspace/Users/<your-databricks-user>/urbanmart/5. Gold
+            source: WORKSPACE
+        - task_key: Validation
+          depends_on:
+            - task_key: Gold
+          notebook_task:
+            notebook_path: /Workspace/Users/<your-databricks-user>/urbanmart/7. Validation
+            source: WORKSPACE
+      queue:
+        enabled: true
+      parameters:
+        - name: bronze_schema
+          default: bronze_markos
+        - name: catalog
+          default: bootcamp
+        - name: gold_schema
+          default: gold_markos
+        - name: silver_schema
+          default: silver_markos
+        - name: source_path
+          default: /Volumes/bootcamp/bronze_markos/landing
+      performance_target: PERFORMANCE_OPTIMIZED

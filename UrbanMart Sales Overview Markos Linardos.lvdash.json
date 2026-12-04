@@ -1,0 +1,1168 @@
+{
+  "datasets": [
+    {
+      "name": "dim_store",
+      "displayName": "dim_store",
+      "config": {
+        "version": "1.1",
+        "source": "bootcamp.gold_markos.dim_store",
+        "dimensions": [
+          {
+            "expr": "store_key"
+          },
+          {
+            "expr": "store_id"
+          },
+          {
+            "expr": "store_name",
+            "displayName": "Store"
+          },
+          {
+            "expr": "region",
+            "displayName": "Region"
+          },
+          {
+            "expr": "store_type",
+            "displayName": "Store type"
+          },
+          {
+            "name": "channel",
+            "expr": "CASE WHEN store_type = 'Online' THEN 'Online' ELSE 'Physical' END",
+            "displayName": "Channel"
+          }
+        ]
+      }
+    },
+    {
+      "name": "fact_sales",
+      "displayName": "fact_sales",
+      "config": {
+        "source": "bootcamp.gold_markos.fact_sales",
+        "measures": [
+          {
+            "displayName": "Revenue",
+            "format": {
+              "type": "currency",
+              "currencyCode": "EUR",
+              "decimalPlaces": {
+                "type": "max",
+                "places": 2.0
+              },
+              "abbreviation": "compact"
+            },
+            "name": "revenue",
+            "expr": "SUM(net_amount) FILTER (WHERE order_status = 'Completed')",
+            "comment": "Net amount of Completed orders."
+          },
+          {
+            "displayName": "Gross margin",
+            "format": {
+              "type": "currency",
+              "currencyCode": "EUR",
+              "decimalPlaces": {
+                "type": "max",
+                "places": 2.0
+              },
+              "abbreviation": "compact"
+            },
+            "name": "gross_margin",
+            "expr": "SUM(margin_amount) FILTER (WHERE order_status = 'Completed')",
+            "comment": "Margin amount of Completed orders (NULL-cost lines excluded)."
+          },
+          {
+            "name": "units_sold",
+            "expr": "SUM(quantity) FILTER (WHERE order_status = 'Completed')",
+            "displayName": "Units sold",
+            "format": {
+              "type": "number",
+              "abbreviation": "compact"
+            }
+          },
+          {
+            "displayName": "Margin %",
+            "format": {
+              "type": "percentage",
+              "decimalPlaces": {
+                "type": "exact",
+                "places": 1.0
+              }
+            },
+            "name": "margin_pct",
+            "expr": "SUM(margin_amount) FILTER (WHERE order_status = 'Completed') / SUM(net_amount) FILTER (WHERE order_status = 'Completed' AND margin_amount IS NOT NULL)",
+            "comment": "Gross margin / revenue of lines with a known cost."
+          },
+          {
+            "displayName": "Return rate (lines)",
+            "format": {
+              "type": "percentage",
+              "decimalPlaces": {
+                "type": "exact",
+                "places": 1.0
+              }
+            },
+            "name": "return_rate_lines",
+            "expr": "COUNT_IF(order_status = 'Returned') / COUNT_IF(order_status IN ('Completed', 'Returned'))",
+            "comment": "Returned lines / (Completed + Returned) lines; Cancelled excluded."
+          }
+        ],
+        "version": "1.1",
+        "comment": "UrbanMart Gold sales fact. Sales measures count Completed orders only; return rate uses Completed + Returned.",
+        "dimensions": [
+          {
+            "expr": "order_line_id"
+          },
+          {
+            "expr": "order_id"
+          },
+          {
+            "expr": "date_key"
+          },
+          {
+            "expr": "customer_key"
+          },
+          {
+            "expr": "product_key"
+          },
+          {
+            "expr": "store_key"
+          },
+          {
+            "expr": "order_status"
+          },
+          {
+            "expr": "payment_method"
+          }
+        ]
+      }
+    },
+    {
+      "name": "q5_channel_daytype",
+      "displayName": "Q5 channel x day type",
+      "config": {
+        "version": "1.1",
+        "source": "WITH calendar_days AS (\n  SELECT year,\n    CASE WHEN is_weekend THEN 'Weekend' ELSE 'Weekday' END AS day_type,\n    COUNT(*) AS calendar_days\n  FROM bootcamp.gold_markos.dim_date\n  WHERE date_key <> -1\n  GROUP BY 1, 2\n),\nsales AS (\n  SELECT d.year,\n    CASE WHEN d.is_weekend THEN 'Weekend' ELSE 'Weekday' END AS day_type,\n    CASE WHEN s.store_type = 'Online' THEN 'Online' ELSE 'Physical' END AS channel,\n    COUNT(DISTINCT f.store_key) AS stores,\n    COUNT(DISTINCT f.order_id) AS orders,\n    SUM(f.net_amount) AS revenue\n  FROM bootcamp.gold_markos.fact_sales AS f\n  JOIN bootcamp.gold_markos.dim_date AS d ON d.date_key = f.date_key\n  JOIN bootcamp.gold_markos.dim_store AS s ON s.store_key = f.store_key\n  WHERE f.order_status = 'Completed'\n  GROUP BY 1, 2, 3\n)\nSELECT s.*, c.calendar_days, c.calendar_days * s.stores AS store_days\nFROM sales AS s\nJOIN calendar_days AS c ON c.year = s.year AND c.day_type = s.day_type",
+        "dimensions": [
+          {
+            "expr": "year"
+          },
+          {
+            "expr": "day_type",
+            "displayName": "Day type"
+          },
+          {
+            "expr": "channel",
+            "displayName": "Channel"
+          }
+        ],
+        "measures": [
+          {
+            "name": "revenue",
+            "expr": "SUM(revenue)",
+            "displayName": "Revenue",
+            "format": {
+              "type": "currency",
+              "currencyCode": "EUR",
+              "abbreviation": "compact"
+            }
+          },
+          {
+            "displayName": "Revenue per store per day",
+            "format": {
+              "type": "currency",
+              "currencyCode": "EUR",
+              "decimalPlaces": {
+                "type": "exact",
+                "places": 2.0
+              }
+            },
+            "name": "revenue_per_store_per_day",
+            "expr": "SUM(revenue) / SUM(store_days)",
+            "comment": "Completed revenue / (calendar days of the day type x distinct stores)."
+          }
+        ]
+      }
+    },
+    {
+      "name": "dim_date",
+      "displayName": "dim_date",
+      "config": {
+        "version": "1.1",
+        "source": "bootcamp.gold_markos.dim_date",
+        "dimensions": [
+          {
+            "expr": "date_key"
+          },
+          {
+            "expr": "full_date"
+          },
+          {
+            "expr": "year"
+          },
+          {
+            "expr": "year_month",
+            "displayName": "Month"
+          },
+          {
+            "expr": "is_weekend"
+          },
+          {
+            "name": "day_type",
+            "expr": "CASE WHEN is_weekend THEN 'Weekend' ELSE 'Weekday' END",
+            "displayName": "Day type"
+          }
+        ]
+      }
+    },
+    {
+      "name": "q3_top_customers",
+      "displayName": "Q3 top customers per segment",
+      "config": {
+        "version": "1.1",
+        "source": "WITH customer_sales AS (\n  SELECT\n    c.segment,\n    c.customer_id,\n    CONCAT(c.first_name, ' ', c.last_name) AS customer_name,\n    c.region,\n    COUNT(DISTINCT f.order_id) AS orders,\n    SUM(f.net_amount) AS revenue,\n    SUM(f.margin_amount) AS gross_margin\n  FROM bootcamp.gold_markos.fact_sales AS f\n  JOIN bootcamp.gold_markos.dim_customer AS c ON c.customer_key = f.customer_key\n  WHERE f.order_status = 'Completed' AND f.customer_key <> -1\n  GROUP BY c.segment, c.customer_id, c.first_name, c.last_name, c.region\n)\nSELECT *,\n  ROW_NUMBER() OVER (PARTITION BY segment ORDER BY revenue DESC, customer_id) AS rank_in_segment\nFROM customer_sales\nQUALIFY rank_in_segment <= 5",
+        "dimensions": [
+          {
+            "expr": "segment",
+            "displayName": "Segment"
+          },
+          {
+            "expr": "rank_in_segment",
+            "displayName": "Rank"
+          },
+          {
+            "expr": "customer_id",
+            "displayName": "Customer ID"
+          },
+          {
+            "expr": "customer_name",
+            "displayName": "Customer"
+          },
+          {
+            "expr": "region",
+            "displayName": "Region"
+          }
+        ],
+        "measures": [
+          {
+            "name": "orders",
+            "expr": "SUM(orders)",
+            "displayName": "Orders"
+          },
+          {
+            "name": "revenue",
+            "expr": "SUM(revenue)",
+            "displayName": "Revenue",
+            "format": {
+              "type": "currency",
+              "currencyCode": "EUR",
+              "decimalPlaces": {
+                "type": "exact",
+                "places": 2.0
+              }
+            }
+          },
+          {
+            "name": "gross_margin",
+            "expr": "SUM(gross_margin)",
+            "displayName": "Gross margin",
+            "format": {
+              "type": "currency",
+              "currencyCode": "EUR",
+              "decimalPlaces": {
+                "type": "exact",
+                "places": 2.0
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "dim_product",
+      "displayName": "dim_product",
+      "config": {
+        "version": "1.1",
+        "source": "bootcamp.gold_markos.dim_product",
+        "dimensions": [
+          {
+            "expr": "product_key"
+          },
+          {
+            "expr": "product_id"
+          },
+          {
+            "expr": "category",
+            "displayName": "Category"
+          },
+          {
+            "expr": "brand",
+            "displayName": "Brand"
+          }
+        ]
+      }
+    }
+  ],
+  "relationshipGraphs": [
+    {
+      "sources": [
+        {
+          "name": "dim_store",
+          "datasetName": "dim_store"
+        },
+        {
+          "name": "fact_sales",
+          "datasetName": "fact_sales"
+        },
+        {
+          "name": "Q5_channel_x_day_type",
+          "datasetName": "q5_channel_daytype"
+        },
+        {
+          "name": "dim_date",
+          "datasetName": "dim_date"
+        },
+        {
+          "name": "Q3_top_customers_per_segment",
+          "datasetName": "q3_top_customers"
+        },
+        {
+          "name": "dim_product",
+          "datasetName": "dim_product"
+        }
+      ],
+      "relationships": [
+        {
+          "name": "relationship_0",
+          "from": "fact_sales",
+          "to": "dim_date",
+          "on": "`fact_sales`.`date_key` = `dim_date`.`date_key`",
+          "cardinality": "CARDINALITY_MANY_TO_ONE"
+        },
+        {
+          "name": "relationship_1",
+          "from": "fact_sales",
+          "to": "dim_store",
+          "on": "`fact_sales`.`store_key` = `dim_store`.`store_key`",
+          "cardinality": "CARDINALITY_MANY_TO_ONE"
+        },
+        {
+          "name": "relationship_2",
+          "from": "fact_sales",
+          "to": "dim_product",
+          "on": "`fact_sales`.`product_key` = `dim_product`.`product_key`",
+          "cardinality": "CARDINALITY_MANY_TO_ONE"
+        }
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "ae171e38",
+      "displayName": "UrbanMart Sales Overview",
+      "layout": [
+        {
+          "widget": {
+            "name": "header",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## UrbanMart Sales Overview\n",
+                "Sales = Completed orders; return rate = Returned / (Completed + Returned); Unknown = 1 unidentified product line (DQ16/DQ17) excluded from category charts."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_revenue",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "measure(fact_sales__revenue)",
+                      "expression": "MEASURE(`fact_sales`.`revenue`)"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`fact_sales`.`product_key` <> -1"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Revenue"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(fact_sales__revenue)"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_margin",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "measure(fact_sales__gross_margin)",
+                      "expression": "MEASURE(`fact_sales`.`gross_margin`)"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`fact_sales`.`product_key` <> -1"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Gross margin"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(fact_sales__gross_margin)"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_margin_pct",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "measure(fact_sales__margin_pct)",
+                      "expression": "MEASURE(`fact_sales`.`margin_pct`)"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`fact_sales`.`product_key` <> -1"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Margin %"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(fact_sales__margin_pct)"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_units",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "measure(fact_sales__units_sold)",
+                      "expression": "MEASURE(`fact_sales`.`units_sold`)"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`fact_sales`.`product_key` <> -1"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Units sold"
+              },
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(fact_sales__units_sold)"
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_year",
+            "queries": [
+              {
+                "name": "dashboards/01f1d05bc59d12ca8f25922b85b97ad4/datasets/01f1d05bfcba1d9abb5a4ac986250546_year",
+                "query": {
+                  "datasetName": "dim_date",
+                  "fields": [
+                    {
+                      "name": "year",
+                      "expression": "`year`"
+                    },
+                    {
+                      "name": "year_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f1d05bc59d12ca8f25922b85b97ad4/datasets/01f1d05bfc9411fc8f48a0cefc23e444_year",
+                "query": {
+                  "datasetName": "q5_channel_daytype",
+                  "fields": [
+                    {
+                      "name": "year",
+                      "expression": "`year`"
+                    },
+                    {
+                      "name": "year_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Year"
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "year",
+                    "queryName": "dashboards/01f1d05bc59d12ca8f25922b85b97ad4/datasets/01f1d05bfcba1d9abb5a4ac986250546_year"
+                  },
+                  {
+                    "fieldName": "year",
+                    "queryName": "dashboards/01f1d05bc59d12ca8f25922b85b97ad4/datasets/01f1d05bfc9411fc8f48a0cefc23e444_year"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_region",
+            "queries": [
+              {
+                "name": "dashboards/01f1d05bc59d12ca8f25922b85b97ad4/datasets/01f1d05bfc2a1551aa2b743f84ac572d_region",
+                "query": {
+                  "datasetName": "dim_store",
+                  "fields": [
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "region_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Region"
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "region",
+                    "queryName": "dashboards/01f1d05bc59d12ca8f25922b85b97ad4/datasets/01f1d05bfc2a1551aa2b743f84ac572d_region"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 5,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_store",
+            "queries": [
+              {
+                "name": "dashboards/01f1d05bc59d12ca8f25922b85b97ad4/datasets/01f1d05bfc2a1551aa2b743f84ac572d_store_name",
+                "query": {
+                  "datasetName": "dim_store",
+                  "fields": [
+                    {
+                      "name": "store_name",
+                      "expression": "`store_name`"
+                    },
+                    {
+                      "name": "store_name_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Store"
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "store_name",
+                    "queryName": "dashboards/01f1d05bc59d12ca8f25922b85b97ad4/datasets/01f1d05bfc2a1551aa2b743f84ac572d_store_name"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 5,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_segment",
+            "queries": [
+              {
+                "name": "dashboards/01f1d05bc59d12ca8f25922b85b97ad4/datasets/01f1d05bfce3148fba464b828dc420eb_segment",
+                "query": {
+                  "datasetName": "q3_top_customers",
+                  "fields": [
+                    {
+                      "name": "segment",
+                      "expression": "`segment`"
+                    },
+                    {
+                      "name": "segment_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "showTitle": true,
+                "title": "Segment"
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "segment",
+                    "queryName": "dashboards/01f1d05bc59d12ca8f25922b85b97ad4/datasets/01f1d05bfce3148fba464b828dc420eb_segment"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 5,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "q1_line",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "dim_store__region",
+                      "expression": "`dim_store`.`region`"
+                    },
+                    {
+                      "name": "dim_date__year_month",
+                      "expression": "`dim_date`.`year_month`"
+                    },
+                    {
+                      "name": "measure(fact_sales__revenue)",
+                      "expression": "MEASURE(`fact_sales`.`revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Q1 Monthly revenue by region"
+              },
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "dim_date__year_month",
+                  "displayName": "Month",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "natural-order"
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(fact_sales__revenue)",
+                  "displayName": "Revenue",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "dim_store__region",
+                  "displayName": "Region",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 12,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "q2_heatmap",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "measure(fact_sales__gross_margin)",
+                      "expression": "MEASURE(`fact_sales`.`gross_margin`)"
+                    },
+                    {
+                      "name": "dim_product__brand",
+                      "expression": "`dim_product`.`brand`"
+                    },
+                    {
+                      "name": "dim_product__category",
+                      "expression": "`dim_product`.`category`"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`dim_product`.`category` NOT IN ('Unknown')"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Q2 Gross margin by category and brand"
+              },
+              "version": 3,
+              "widgetType": "heatmap",
+              "encodings": {
+                "x": {
+                  "fieldName": "dim_product__brand",
+                  "displayName": "Brand",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "dim_product__category",
+                  "displayName": "Category",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "color": {
+                  "fieldName": "measure(fact_sales__gross_margin)",
+                  "displayName": "Gross margin",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "q4_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "dim_store__store_type",
+                      "expression": "`dim_store`.`store_type`"
+                    },
+                    {
+                      "name": "dim_product__category",
+                      "expression": "`dim_product`.`category`"
+                    },
+                    {
+                      "name": "measure(fact_sales__return_rate_lines)",
+                      "expression": "MEASURE(`fact_sales`.`return_rate_lines`)"
+                    }
+                  ],
+                  "filters": [
+                    {
+                      "expression": "`dim_product`.`category` NOT IN ('Unknown')"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Q4 Return rate by category and store type"
+              },
+              "version": 3,
+              "mark": {
+                "layout": "group"
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "dim_product__category",
+                  "displayName": "Category",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(fact_sales__return_rate_lines)",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    }
+                  },
+                  "displayName": "Return rate (lines)",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "dim_store__store_type",
+                  "displayName": "Store type",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 14,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "q3_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "Q3_top_customers_per_segment__segment",
+                      "expression": "`Q3_top_customers_per_segment`.`segment`"
+                    },
+                    {
+                      "name": "Q3_top_customers_per_segment__rank_in_segment",
+                      "expression": "`Q3_top_customers_per_segment`.`rank_in_segment`"
+                    },
+                    {
+                      "name": "Q3_top_customers_per_segment__customer_id",
+                      "expression": "`Q3_top_customers_per_segment`.`customer_id`"
+                    },
+                    {
+                      "name": "Q3_top_customers_per_segment__customer_name",
+                      "expression": "`Q3_top_customers_per_segment`.`customer_name`"
+                    },
+                    {
+                      "name": "Q3_top_customers_per_segment__region",
+                      "expression": "`Q3_top_customers_per_segment`.`region`"
+                    },
+                    {
+                      "name": "measure(Q3_top_customers_per_segment__orders)",
+                      "expression": "MEASURE(`Q3_top_customers_per_segment`.`orders`)"
+                    },
+                    {
+                      "name": "measure(Q3_top_customers_per_segment__revenue)",
+                      "expression": "MEASURE(`Q3_top_customers_per_segment`.`revenue`)"
+                    },
+                    {
+                      "name": "measure(Q3_top_customers_per_segment__gross_margin)",
+                      "expression": "MEASURE(`Q3_top_customers_per_segment`.`gross_margin`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Q3 Top 5 customers per segment"
+              },
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "Q3_top_customers_per_segment__segment"
+                  },
+                  {
+                    "fieldName": "Q3_top_customers_per_segment__rank_in_segment"
+                  },
+                  {
+                    "fieldName": "Q3_top_customers_per_segment__customer_id"
+                  },
+                  {
+                    "fieldName": "Q3_top_customers_per_segment__customer_name"
+                  },
+                  {
+                    "fieldName": "Q3_top_customers_per_segment__region"
+                  },
+                  {
+                    "fieldName": "measure(Q3_top_customers_per_segment__orders)"
+                  },
+                  {
+                    "fieldName": "measure(Q3_top_customers_per_segment__revenue)"
+                  },
+                  {
+                    "fieldName": "measure(Q3_top_customers_per_segment__gross_margin)"
+                  }
+                ]
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 21,
+            "width": 8,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "q5_bar",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "fields": [
+                    {
+                      "name": "Q5_channel_x_day_type__day_type",
+                      "expression": "`Q5_channel_x_day_type`.`day_type`"
+                    },
+                    {
+                      "name": "Q5_channel_x_day_type__channel",
+                      "expression": "`Q5_channel_x_day_type`.`channel`"
+                    },
+                    {
+                      "name": "measure(Q5_channel_x_day_type__revenue_per_store_per_day)",
+                      "expression": "MEASURE(`Q5_channel_x_day_type`.`revenue_per_store_per_day`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "frame": {
+                "showTitle": true,
+                "title": "Q5 Revenue per store per day"
+              },
+              "version": 3,
+              "mark": {
+                "layout": "group"
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "Q5_channel_x_day_type__channel",
+                  "displayName": "Channel",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(Q5_channel_x_day_type__revenue_per_store_per_day)",
+                  "displayName": "Revenue per store per day",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "Q5_channel_x_day_type__day_type",
+                  "displayName": "Day type",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              },
+              "data": {
+                "queryName": "main_query"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 21,
+            "width": 4,
+            "height": 8
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "widgetHeaderAlignment": "ALIGNMENT_UNSPECIFIED"
+    },
+    "applyModeEnabled": false
+  }
+}
